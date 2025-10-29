@@ -1,54 +1,89 @@
-import express from 'express';
-import bodyParser from 'body-parser';
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import axios from "axios";
 
-const app = express();
-app.use(bodyParser.json());
+// MCP Server que expone una herramienta para consumir el endpoint
+// https://dev.appsjamar.com/appclientes/backend/api/v1/prototype/{company}/{quantity}/{tienda}/{sublinea}
 
-const HOST = process.env.HOST || '0.0.0.0'
-const PORT = 3000;
+const BASE_URL = "https://dev.appsjamar.com/appclientes/backend/api/v1/prototype";
 
-app.get('/mcp', (req, res) => {
-    res.json({
-        name: "Jamar MCP Server",
-        description: "Servidor MCP para extraer disponibilidad de productos en Jamar e-commerce",
-        tools: [
-            {
-                id: "availability",
-                title: "Buscar disponibilidad en CENDIS",
-                description: "Busca la disponibilidad de un producto en los diferentes CENDIS de Jamar",
-                inputs: {
-                    id: {sku: "string"}
-                }
-            }
-        ]
-    })
-});
-
-app.post("mcp/invoke/availability", async (req, res) => {
-    const { sku } = req.body || {};
-
-    const availability = await fetch(`https://3plmmfv3i1.execute-api.us-east-1.amazonaws.com/api/v1/products/publishing`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
+const mcpServer = new Server({
+  name: "consumir_endpoint_prototype",
+  description: "Consume el endpoint prototype de appsjamar y devuelve la respuesta JSON.",
+  strict: true,
+  tools: [
+    {
+      name: "get_prototype",
+      description:
+        "Obtiene información desde /prototype/{company}/{quantity}/{tienda}/{sublinea}. Todos los parámetros son obligatorios.",
+      parameters: {
+        type: "object",
+        properties: {
+          company: { type: "string", description: "Identificador de la compañía" },
+          quantity: { type: "integer", description: "Cantidad a solicitar (number)" },
+          tienda: { type: "string", description: "Código o id de la tienda" },
+          sublinea: { type: "string", description: "Sublínea del producto" }
         },
-        body: JSON.stringify({
-            agency: "01",
-            project: 1,
-            apply: ["C", "A"],
-            department: "AT",
-            products: [{
-                sku: sku,
-                quantity: 1
-            }]
-        })
-    });
+        required: ["company", "quantity", "tienda", "sublinea"]
+      },
+      execute: async (params) => {
+        try {
+          // Validación básica
+          const { company, quantity, tienda, sublinea } = params;
 
-    res.json({
-        availability: await availability.json()
-    })
+          if (!company || quantity == null || !tienda || !sublinea) {
+            return {
+              status: "error",
+              message: "Faltan parámetros obligatorios. Se requieren company, quantity, tienda y sublinea."
+            };
+          }
+
+          // Construir URL
+          const url = `${BASE_URL}/${encodeURIComponent(company)}/${encodeURIComponent(
+            quantity
+          )}/${encodeURIComponent(tienda)}/${encodeURIComponent(sublinea)}`;
+
+          // Llamada al endpoint
+          const response = await axios.get(url, {
+            timeout: 15000, // 15s
+            headers: {
+              "Accept": "application/json",
+              // Si la API requiere auth, agregar aquí el header Authorization
+              // "Authorization": `Bearer ${process.env.API_TOKEN}`
+            }
+          });
+
+          // Retornar estructura clara para que ChatGPT/cliente la procese
+          return {
+            status: "ok",
+            httpStatus: response.status,
+            data: response.data
+          };
+        } catch (err) {
+          // Manejo de errores y recolección de información para debugging
+          const message = err.response
+            ? `Error HTTP ${err.response.status} - ${JSON.stringify(err.response.data)}`
+            : err.message;
+
+          return {
+            status: "error",
+            message
+          };
+        }
+      }
+    }
+  ]
 });
 
-app.listen(PORT, HOST, () => {
-    console.log(`Servidor MCP corriendo en http://localhost:${PORT}`)
-});
+// Iniciar el servidor MCP (el SDK suele exponer un método start o similar)
+// Si el SDK que usas difiere, adapta la llamada de inicio según la documentación.
+
+(async () => {
+  try {
+    await mcpServer.start();
+    console.log("✅ MCP 'consumir_endpoint_prototype' iniciado correctamente");
+  } catch (e) {
+    console.error("❌ Error iniciando MCP:", e);
+    process.exit(1);
+  }
+})();
+
