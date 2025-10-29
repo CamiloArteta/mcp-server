@@ -1,4 +1,5 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import axios from "axios";
 
 // MCP Server que expone una herramienta para consumir el endpoint
@@ -77,13 +78,14 @@ const mcpServer = new Server({
 // Iniciar el servidor MCP (el SDK suele exponer un método start o similar)
 // Si el SDK que usas difiere, adapta la llamada de inicio según la documentación.
 
-(async () => {
-  try {
-    await mcpServer.start();
-    console.log("✅ MCP 'consumir_endpoint_prototype' iniciado correctamente");
-  } catch (e) {
-    console.error("❌ Error iniciando MCP:", e);
+async function main() {
+    const transport = new StdioServerTransport()
+    await mcpServer.connect(transport)
+    console.log("MCP Server is running and ready to accept requests...");
+}
+
+main().catch((err) => {
+    console.error(`Error: ${err.message}`);
     process.exit(1);
-  }
-})();
+})
 
